@@ -31,7 +31,7 @@ class Generator(nn.Module):
         #GU: Convierte la salida de la red neuronal (net[:, :, 0]) a un valor entre 0 y 1 usando sigmoid. Luego escala ese valor al rango entre 0 y thickness_sup.
         #thicknesses = torch.sigmoid(net[:, :, 0]) * self.thickness_sup  
         #GU: límite inferior y superior para la salida de la red
-        thicknesses = torch.sigmoid(net[:, :, 0]) * (self.thickness_sup - self.thickness_l) + self.thickness_l
+        thicknesses = torch.sigmoid(net[:, :, 0]) * (self.thickness_sup - self.thickness_l) + self.thickness_l # GU: modificado para considerar valor mínimo y máximo de espesor permitido
         X = net[:, :, 1:]
         
         P = F.softmax(X * alpha, dim = 2).unsqueeze(-1) # batch size x number of layer x number of mat x 1
@@ -124,7 +124,7 @@ class ResGenerator(nn.Module):
 
         net = net.view(-1, self.N_layers, self.M_materials + 1)
         
-        thicknesses = torch.sigmoid(self.FC_thickness(net[:, :, 0])) * self.thickness_sup
+        thicknesses = torch.sigmoid(self.FC_thickness(net[:, :, 0])) * (self.thickness_sup - self.thickness_l) + self.thickness_l # GU: modificado para considerar valor mínimo y máximo de espesor permitido
         X = net[:, :, 1:]
         
         P = F.softmax(X * alpha, dim = 2).unsqueeze(-1) # batch size x number of layer x number of mat x 1

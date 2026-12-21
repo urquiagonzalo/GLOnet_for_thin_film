@@ -84,6 +84,7 @@ class ResGenerator(nn.Module):
         self.res_layers = params.res_layers
         self.res_dim = params.res_dim
         self.thickness_sup = params.thickness_sup
+        self.thickness_l = params.thickness_l
         self.N_layers = params.N_layers
         self.M_materials = params.M_materials
         self.sensor = params.sensor

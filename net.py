@@ -13,9 +13,12 @@ class Generator(nn.Module):
         self.N_layers = params.N_layers
         self.M_materials = params.M_materials
         self.sensor = params.sensor
+        self.sensor_mode = params.sensor_mode
         if self.sensor:
             self.n_database_air = params.n_database_air.view(1, 1, params.M_materials, -1).cuda()     # 1 x 1 x number of mat x number of freq
             self.n_database_water = params.n_database_water.view(1, 1, params.M_materials, -1).cuda() # 1 x 1 x number of mat x number of freq
+            if self.sensor_mode == 2:
+                 self.n_database_B = params.n_database_B.view(1, 1, params.M_materials, -1).cuda()    # 1 x 1 x number of mat x number of freq
         else:
             self.n_database = params.n_database.view(1, 1, params.M_materials, -1).cuda()             # 1 x 1 x number of mat x number of freq
         
@@ -39,14 +42,14 @@ class Generator(nn.Module):
         if self.sensor:
             refractive_indices_air = torch.sum(P * self.n_database_air, dim=2) # batch size x number of layer x number of freq
             refractive_indices_water = torch.sum(P * self.n_database_water, dim=2) # batch size x number of layer x number of freq
-            return (thicknesses, refractive_indices_air, refractive_indices_water, P.squeeze())
+            if self.sensor_mode == 1:
+                return (thicknesses, refractive_indices_air, refractive_indices_water, P.squeeze())
+            elif self.sensor_mode == 2:
+                refractive_indices_B = torch.sum(P * self.n_database_B, dim=2)
+                return (thicknesses, refractive_indices_air, refractive_indices_water, refractive_indices_B,P.squeeze())
         else:
             refractive_indices = torch.sum(P * self.n_database, dim=2) # batch size x number of layer x number of freq
             return (thicknesses, refractive_indices, P.squeeze())
-
-
-
-        
 
 class ResBlock(nn.Module):
     """docstring for ResBlock"""
@@ -88,9 +91,12 @@ class ResGenerator(nn.Module):
         self.N_layers = params.N_layers
         self.M_materials = params.M_materials
         self.sensor = params.sensor
+        self.sensor_mode = params.sensor_mode
         if self.sensor:
             self.n_database_air = params.n_database_air.view(1, 1, params.M_materials, -1).cuda()     # 1 x 1 x number of mat x number of freq
             self.n_database_water = params.n_database_water.view(1, 1, params.M_materials, -1).cuda() # 1 x 1 x number of mat x number of freq
+            if self.sensor_mode == 2:
+                self.n_database_B = params.n_database_B.view(1, 1, params.M_materials, -1).cuda()     # 1 x 1 x number of mat x number of freq
         else:
             self.n_database = params.n_database.view(1, 1, params.M_materials, -1).cuda()             # 1 x 1 x number of mat x number of freq
         
@@ -132,7 +138,11 @@ class ResGenerator(nn.Module):
         if self.sensor:
             refractive_indices_air = torch.sum(P * self.n_database_air, dim=2) # batch size x number of layer x number of freq
             refractive_indices_water = torch.sum(P * self.n_database_water, dim=2) # batch size x number of layer x number of freq
-            return (thicknesses, refractive_indices_air, refractive_indices_water, P.squeeze())
+            if self.sensor_mode == 1:
+                return (thicknesses, refractive_indices_air, refractive_indices_water, P.squeeze())
+            elif self.sensor_mode == 2:
+                refractive_indices_B = torch.sum(P * self.n_database_B, dim=2)
+                return (thicknesses, refractive_indices_air, refractive_indices_water, refractive_indices_B,P.squeeze())
         else:
             refractive_indices = torch.sum(P * self.n_database, dim=2) # batch size x number of layer x number of freq
             return (thicknesses, refractive_indices, P.squeeze())

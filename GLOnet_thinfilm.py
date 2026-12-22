@@ -46,12 +46,16 @@ class GLOnet():
         else:
             self.sensor = False
         
+        self.sensor_mode = params.sensor_mode
+        
         # simulation parameters
         self.user_define = params.user_define
         if params.user_define:
             if self.sensor:
                 self.n_database_air = params.n_database_air
                 self.n_database_water = params.n_database_water
+                if self.sensor_mode == 2:
+                    self.n_database_B = params.n_database_B
             else:    
                 self.n_database = params.n_database
         else:
@@ -60,6 +64,9 @@ class GLOnet():
                 self.matdatabase_air = params.matdatabase_air
                 self.materials_water  = params.materials_water
                 self.matdatabase_water = params.matdatabase_water
+                if self.sensor_mode == 2:
+                    self.materials_B  = params.materials_B
+                    self.matdatabase_B = params.matdatabase_B
             else:    
                 self.materials = params.materials
                 self.matdatabase = params.matdatabase
@@ -140,10 +147,13 @@ class GLOnet():
                 # generate a batch of iamges
                 # if self.sensor guarda espesores e indices de refracciones para las matrices densas y porosas
                 if self.sensor: 
-                    thicknesses, refractive_indices_air, refractive_indices_water, P = self.generator(z, self.alpha)
-                    #thicknesses, refractive_indices_air, refractive_indices_water, _ = self.generator(z, self.alpha)
+                    if self.sensor_mode == 1:
+                        thicknesses, refractive_indices_air, refractive_indices_water, P = self.generator(z, self.alpha)
+                        #thicknesses, refractive_indices_air, refractive_indices_water, _ = self.generator(z, self.alpha)
+                    elif self.sensor_mode == 2:
+                        thicknesses, refractive_indices_air, refractive_indices_water, refractive_indices_B, P = self.generator(z, self.alpha)
                 else:    
-                    thicknesses, refractive_indices, P = self.generator(z, self.alpha) #
+                    thicknesses, refractive_indices, P = self.generator(z, self.alpha) 
                 
                 # Agregado para trabajar con iteraciones especificas (it)
                 if it in self.iters_to_download:
@@ -215,12 +225,16 @@ class GLOnet():
                     if self.sensor:
                         reflection_air = TMM_solver(self,thicknesses,refractive_indices_air, self.n_bot, self.n_top, self.k, self.theta, self.pol)
                         reflection_water = TMM_solver(self,thicknesses,refractive_indices_water, self.n_bot, self.n_top, self.k, self.theta, self.pol)
+                        if self.sensor_mode == 2:
+                            reflection_B = TMM_solver(self, thicknesses, refractive_indices_B,   self.n_bot, self.n_top, self.k, self.theta, self.pol)    
                     else: # optimizador clásico
                         reflection = TMM_solver(self,thicknesses, refractive_indices, self.n_bot, self.n_top, self.k, self.theta, self.pol)
                 else:    
                     if self.sensor:
                         transmission_air = TMM_solver(self,thicknesses,refractive_indices_air, self.n_bot, self.n_top, self.k, self.theta, self.pol)
                         transmission_water = TMM_solver(self,thicknesses,refractive_indices_water, self.n_bot, self.n_top, self.k, self.theta, self.pol)
+                        if self.sensor_mode == 2:
+                            transmission_B = TMM_solver(self,thicknesses,refractive_indices_B,     self.n_bot, self.n_top, self.k, self.theta, self.pol)
                     else: # optimizador clásico
                         transmission = TMM_solver(self,thicknesses, refractive_indices, self.n_bot, self.n_top, self.k, self.theta, self.pol) #GU5/9: agrego transmisión        
                
@@ -234,8 +248,10 @@ class GLOnet():
                 #GU5/9: modificado para considerar refelexión (True en programa principal) o transmisión (False) 
                 difrel_Obj = 1
                 if self.spectra:
-                    sensor_signal = self.sensor_signal_1(self.k, reflection_air, reflection_water) if self.sensor else None                                   # Se usa en modo sensor 
-                    #sensor_signal = self.sensor_signal_2(self.k, reflection_empty, reflection_full_A, reflection_full_B) if self.sensor else None            # 2 materiales
+                    if self.sensor_mode == 1:
+                        sensor_signal = self.sensor_signal_1(self.k, reflection_air, reflection_water) if self.sensor else None                                   # Se usa en modo sensor 
+                    elif self.sensor_mode == 2:
+                        sensor_signal = self.sensor_signal_2(self.k, reflection_air, reflection_water, reflection_B) if self.sensor else None            # 2 materiales
                     
                     g_loss = self.global_loss_function(sensor_signal) if self.sensor else self.global_loss_function(reflection)        # En modo sensor usa "sensor_signal" y en modo clásico "reflection"
                     g_mse = self.global_mse_function(sensor_signal) if self.sensor else self.global_mse_function(reflection)           #GU: mse
@@ -244,8 +260,10 @@ class GLOnet():
                     FM = torch.pow(sensor_signal - difrel_Obj, 2) if self.sensor else torch.pow(reflection - self.target_spectra, 2)         # VER AGREGADO DE DONDE VIENE
                 
                 else:
-                    sensor_signal = self.sensor_signal_1(self.k, transmission_air, transmission_water) if self.sensor else None                                # métrica para usar en sensor
-                    # sensor_signal = self.sensor_signal_2(self.k, transmission_empty, transmission_full_A, transmission_full_B) if self.sensor else None      # 2 materiales
+                    if self.sensor_mode == 1:
+                        sensor_signal = self.sensor_signal_1(self.k, transmission_air, transmission_water) if self.sensor else None                  # métrica para usar en sensor
+                    elif self.sensor_mode == 2:
+                        sensor_signal = self.sensor_signal_2(self.k, transmission_air, transmission_water, transmission_B) if self.sensor else None  # 2 materiales
                     
                     g_loss = self.global_loss_function(sensor_signal) if self.sensor else self.global_loss_function(transmission)   
                     g_mse = self.global_mse_function(sensor_signal) if self.sensor else self.global_mse_function(transmission)           #GU: mse
@@ -281,35 +299,57 @@ class GLOnet():
 
         # IF (self.sensor) PARA CONSIDERAR CASO DE SENSOR
         if self.sensor:
-            thicknesses, refractive_indices_air, refractive_indices_water, P = self.generator(z, self.alpha)
+            if self.sensor_mode == 1:
+                thicknesses, refractive_indices_air, refractive_indices_water, P = self.generator(z, self.alpha)
+            elif self.sensor_mode == 2:
+                thicknesses, refractive_indices_air, refractive_indices_water, refractive_indices_B, P = self.generator(z, self.alpha)
             result_mat = torch.argmax(P, dim=2).detach() # batch size x number of layer
             
             if not grayscale:
-                ref_idx_air, ref_idx_water  = self._calculate_refractive_indices(result_mat,kvector)     # calculate_refractive_indices es una función definida más abajo
+                if self.sensor_mode == 1:
+                    ref_idx_air, ref_idx_water  = self._calculate_refractive_indices(result_mat,kvector)     # calculate_refractive_indices es una función definida más abajo
+                elif self.sensor_mode == 2:
+                    ref_idx_air, ref_idx_water, ref_idx_B  = self._calculate_refractive_indices(result_mat,kvector)     # calculate_refractive_indices es una función definida más abajo
             else:
                 if self.user_define:
-                    ref_idx_air, ref_idx_water = refractive_indices_air, refractive_indices_water
+                    if self.sensor_mode == 1:
+                        ref_idx_air, ref_idx_water = refractive_indices_air, refractive_indices_water
+                    elif self.sensor_mode == 2:
+                        ref_idx_air, ref_idx_water, ref_idx_B = refractive_indices_air, refractive_indices_water, refractive_indices_B
                 else:   
                     n_database_air = self.matdatabase_air.interp_wv(2 * math.pi/kvector, self.materials_air, True).unsqueeze(0).unsqueeze(0).type(self.dtype)          # False usa n y k
                     ref_idx_air = torch.sum(P.unsqueeze(-1) * n_database_air, dim=2)
                     
                     n_database_water = self.matdatabase_water.interp_wv(2 * math.pi/kvector, self.materials_water, True).unsqueeze(0).unsqueeze(0).type(self.dtype)    # False usa n y k
                     ref_idx_water = torch.sum(P.unsqueeze(-1) * n_database_water, dim=2)
+                    
+                    if self.sensor_mode == 2:
+                        n_database_B = self.matdatabase_B.interp_wv(2 * math.pi/kvector, self.materials_B, True).unsqueeze(0).unsqueeze(0).type(self.dtype)    # False usa n y k
+                        ref_idx_B = torch.sum(P.unsqueeze(-1) * n_database_B, dim=2)
+
+            
  
             # Modificado para considerar refelexión (True en programa principal) o transmisión (False) 
             if self.spectra:
                 reflection_air   = TMM_solver(self,thicknesses, ref_idx_air, self.n_bot, self.n_top, kvector.type(self.dtype), inc_angles.type(self.dtype), pol)
                 reflection_water = TMM_solver(self,thicknesses, ref_idx_water, self.n_bot, self.n_top, kvector.type(self.dtype), inc_angles.type(self.dtype), pol)
-                
-                sensor_signal = self.sensor_signal_1(kvector.type(self.dtype), reflection_air, reflection_water)
-                #sensor_signal = self.sensor_signal_2(kvector.type(self.dtype), reflection_empty, reflection_full_A, reflection_full_B)      # 2 materiales distintos
-                return (thicknesses, result_mat, sensor_signal, ref_idx_air, reflection_air, ref_idx_water, reflection_water)
+                if self.sensor_mode == 1:
+                    sensor_signal = self.sensor_signal_1(kvector.type(self.dtype), reflection_air, reflection_water)
+                    return (thicknesses, result_mat, sensor_signal, ref_idx_air, reflection_air, ref_idx_water, reflection_water)
+                elif self.sensor_mode == 2:
+                    reflection_B = TMM_solver(self,thicknesses, ref_idx_B, self.n_bot, self.n_top, kvector.type(self.dtype), inc_angles.type(self.dtype), pol)
+                    sensor_signal = self.sensor_signal_2(kvector.type(self.dtype), reflection_air, reflection_water, reflection_B)      # 2 materiales distintos
+                    return (thicknesses, result_mat, sensor_signal, ref_idx_air, reflection_air, ref_idx_water, reflection_water, ref_idx_B, reflection_B)
             else:
                 transmission_air   = TMM_solver(self,thicknesses, ref_idx_air  , self.n_bot, self.n_top, kvector.type(self.dtype), inc_angles.type(self.dtype), pol)
                 transmission_water = TMM_solver(self,thicknesses, ref_idx_water, self.n_bot, self.n_top, kvector.type(self.dtype), inc_angles.type(self.dtype), pol)
-                sensor_signal = self.sensor_signal_1(kvector.type(self.dtype), transmission_air, transmission_water)
-                #sensor_signal = self.sensor_signal_2(kvector.type(self.dtype), transmission_empty, transmission_full_A, transmission_full_B) # 2 materiales distintos
-                return (thicknesses, result_mat, sensor_signal, ref_idx_air, transmission_air, ref_idx_water, transmission_water)
+                if self.sensor_mode == 1:
+                    sensor_signal = self.sensor_signal_1(kvector.type(self.dtype), transmission_air, transmission_water)
+                    return (thicknesses, result_mat, sensor_signal, ref_idx_air, transmission_air, ref_idx_water, transmission_water)
+                elif self.sensor_mode == 2:
+                    transmission_B = TMM_solver(self,thicknesses, ref_idx_B, self.n_bot, self.n_top, kvector.type(self.dtype), inc_angles.type(self.dtype), pol)
+                    sensor_signal = self.sensor_signal_2(kvector.type(self.dtype), transmission_air, transmission_water, transmission_B) # 2 materiales distintos
+                    return (thicknesses, result_mat, sensor_signal, ref_idx_air, transmission_air, ref_idx_water, transmission_water, ref_idx_B, transmission_B)
         
         # ELSE PARA TRABAJAR CON LA VERSIÓN ORIGINAL
         else:
@@ -351,17 +391,27 @@ class GLOnet():
     # Función extra
     def _calculate_refractive_indices(self, result_mat, kvector):
         if self.user_define:
-            n_database_air = self.n_database_air.type(self.dtype)      # do not support dispersion
-            n_database_water = self.n_database_water.type(self.dtype)  # do not support dispersion
+            n_database_air = self.n_database_air.type(self.dtype)     # do not support dispersion
+            n_database_water = self.n_database_water.type(self.dtype) # do not support dispersion
+            if self.sensor_mode == 2:
+                n_database_B = self.n_database_B.type(self.dtype)     # do not support dispersion
         else:
-            n_database_air  = self.matdatabase_air.interp_wv(2 * math.pi / kvector, self.materials_air, True).unsqueeze(0).unsqueeze(0).type(self.dtype)          # False usa n y k
-            n_database_water= self.matdatabase_water.interp_wv(2 * math.pi / kvector, self.materials_water, True).unsqueeze(0).unsqueeze(0).type(self.dtype)      # False usa n y k
+            n_database_air  = self.matdatabase_air.interp_wv(2 * math.pi / kvector, self.materials_air, True).unsqueeze(0).unsqueeze(0).type(self.dtype)      # False usa n y k
+            n_database_water= self.matdatabase_water.interp_wv(2 * math.pi / kvector, self.materials_water, True).unsqueeze(0).unsqueeze(0).type(self.dtype)  # False usa n y k
+            if self.sensor_mode == 2:
+                n_database_B= self.matdatabase_B.interp_wv(2 * math.pi / kvector, self.materials_B, True).unsqueeze(0).unsqueeze(0).type(self.dtype)          # False usa n y k
+                
         one_hot = torch.eye(len(self.materials_air)).type(self.dtype)
         one_hot_mat = one_hot[result_mat].unsqueeze(-1)
         ref_idx_air   = torch.sum(one_hot_mat * n_database_air, dim=2)
         ref_idx_water = torch.sum(one_hot_mat * n_database_water, dim=2)
-        return (ref_idx_air, ref_idx_water) 
-    
+
+        if self.sensor_mode == 1:
+            return (ref_idx_air, ref_idx_water)
+        elif self.sensor_mode == 2:
+            ref_idx_B = torch.sum(one_hot_mat * n_database_B, dim=2)
+            return (ref_idx_air, ref_idx_water, ref_idx_B)
+     
     def _TMM_solver(self, thicknesses, result_mat, kvector = None, inc_angles = None, pol = None):
         if self.sensor:
             if kvector is None:
@@ -371,22 +421,34 @@ class GLOnet():
             if pol is None:
                 pol = self.pol  
             n_database_air = self.matdatabase_air.interp_wv(2 * math.pi/kvector, self.materials_air, False).unsqueeze(0).unsqueeze(0).type(self.dtype)  
-            n_database_water = self.matdatabase_water.interp_wv(2 * math.pi/kvector, self.materials_water, False).unsqueeze(0).unsqueeze(0).type(self.dtype)  
+            n_database_water = self.matdatabase_water.interp_wv(2 * math.pi/kvector, self.materials_water, False).unsqueeze(0).unsqueeze(0).type(self.dtype) 
+            if self.sensor_mode == 2:
+                n_database_B = self.matdatabase_B.interp_wv(2 * math.pi/kvector, self.materials_B, False).unsqueeze(0).unsqueeze(0).type(self.dtype)
             
             one_hot = torch.eye(len(self.materials_air)).type(self.dtype)
             one_hot_mat = one_hot[result_mat].unsqueeze(-1)
             
             ref_idx_air   = torch.sum(one_hot_mat * n_database_air, dim=2)
             ref_idx_water = torch.sum(one_hot_mat * n_database_water, dim=2)
+            if self.sensor_mode == 2:
+                ref_idx_B = torch.sum(one_hot_mat * n_database_B, dim=2)
 
             if self.spectra:
                 reflection_air     = TMM_solver(self,thicknesses, ref_idx_air, self.n_bot, self.n_top, kvector.type(self.dtype), inc_angles.type(self.dtype), pol)
                 reflection_water   = TMM_solver(self,thicknesses, ref_idx_water, self.n_bot, self.n_top, kvector.type(self.dtype), inc_angles.type(self.dtype), pol)
-                return (reflection_air, reflection_water) 
+                if self.sensor_mode == 1:
+                    return (reflection_air, reflection_water)
+                elif self.sensor_mode == 2:
+                    reflection_B  = TMM_solver(self,thicknesses, ref_idx_B, self.n_bot, self.n_top, kvector.type(self.dtype), inc_angles.type(self.dtype), pol)
+                    return (reflection_air, reflection_water, reflection_B)
             else:
                 transmission_air   = TMM_solver(self,thicknesses, ref_idx_air, self.n_bot, self.n_top, kvector.type(self.dtype), inc_angles.type(self.dtype), pol)
                 transmission_water = TMM_solver(self,thicknesses, ref_idx_water, self.n_bot, self.n_top, kvector.type(self.dtype), inc_angles.type(self.dtype), pol)
-                return (transmission_air, transmission_water)
+                if self.sensor_mode == 1:
+                    return (transmission_air, transmission_water)
+                elif self.sensor_mode == 2:
+                    transmission_B   = TMM_solver(self,thicknesses, ref_idx_B, self.n_bot, self.n_top, kvector.type(self.dtype), inc_angles.type(self.dtype), pol)
+                    return (transmission_air, transmission_water, transmission_B)
 
         # ELSE PARA TRABAJAR CON LA VERSIÓN ORIGINAL
         else:
@@ -466,22 +528,25 @@ class GLOnet():
         return sensor_signal  
 
     # Esta segunda función ya no mide una sola diferencia entre dos estados, sino que construye una métrica no lineal entre tres espectros distintos (A, B y vacío).
-    def sensor_signal_2(self, k, spectra_empty, spectra_full_A, spectra_full_B):
+    def sensor_signal_2(self, k, spectra_air, spectra_water, spectra_B):
         lambdas = (2 * math.pi / self.k).detach().cpu().numpy()
         led_x_ldr = torch.from_numpy(self.green_led_interpolator(lambdas) * self.ldr_spline(lambdas)).type(self.dtype)
         int_led = self.spectra_int(torch.from_numpy(self.green_led_interpolator(lambdas)*self.ldr_spline(lambdas)).type(self.dtype), self.k, dim = 0) # Calcula la integral del espectro del LED
         
-        signal_empty = spectra_empty.squeeze()*(led_x_ldr)
-        signal_empty_int = self.spectra_int(signal_empty, self.k, dim = 1)
-        signal_A = spectra_full_A.squeeze()*(led_x_ldr)
-        signal_A_int = self.spectra_int(signal_A, self.k, dim = 1)
-        if torch.all(spectra_full_B == 1):
-            print("Warning: spectra_full_B is all ones, using signal_empty for sensor_signal_2")
-            signal_diff = signal_empty_int - signal_A_int  # Igual a sensor_signal_1 en este caso
+        signal_air = spectra_air.squeeze()*(led_x_ldr)
+        signal_air_int = self.spectra_int(signal_air, self.k, dim = 1)
+        signal_water = spectra_water.squeeze()*(led_x_ldr)
+        signal_water_int = self.spectra_int(signal_water, self.k, dim = 1)
+        signal_B = spectra_B.squeeze()*(led_x_ldr)
+        signal_B_int = self.spectra_int(signal_B, self.k, dim = 1)
+        
+        if torch.all(spectra_B == 1):
+            print("Warning: spectra_B is all ones, using signal_empty for sensor_signal_2")
+            signal_diff = signal_air_int - signal_water_int  # Igual a sensor_signal_1 en este caso
         else:
-            signal_B = spectra_full_B.squeeze()*(led_x_ldr)
+            signal_B = spectra_B.squeeze()*(led_x_ldr)
             signal_B_int = self.spectra_int(signal_B, self.k, dim = 1)
-            signal_diff = (signal_empty_int - signal_A_int) * (signal_A_int - signal_B_int) * (signal_B_int - signal_empty_int) / (int_led **3)
+            signal_diff = (signal_air_int - signal_water_int) * (signal_air_int - signal_B_int) * (signal_B_int - signal_air_int) / (int_led **3)
         #int_led = self.spectra_int(self.to_cuda_if_available(torch.from_numpy(self.green_led_interpolator(lambdas))), self.k, dim = 0)
         #int_diff = self.spectra_int(signal_diff, self.k, dim = 1)
         #sensor_signal= torch.abs(signal_diff)/int_led

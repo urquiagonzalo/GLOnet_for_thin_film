@@ -530,29 +530,47 @@ class GLOnet():
     # Esta segunda función ya no mide una sola diferencia entre dos estados, sino que construye una métrica no lineal entre tres espectros distintos (A, B y vacío).
     def sensor_signal_2(self, k, spectra_air, spectra_water, spectra_B):
         lambdas = (2 * math.pi / self.k).detach().cpu().numpy()
-        led_x_ldr = torch.from_numpy(self.green_led_interpolator(lambdas) * self.ldr_spline(lambdas)).type(self.dtype)
-        int_led = self.spectra_int(torch.from_numpy(self.green_led_interpolator(lambdas)*self.ldr_spline(lambdas)).type(self.dtype), self.k, dim = 0) # Calcula la integral del espectro del LED
-        
-        signal_air = spectra_air.squeeze()*(led_x_ldr)
-        signal_air_int = self.spectra_int(signal_air, self.k, dim = 1)
-        signal_water = spectra_water.squeeze()*(led_x_ldr)
-        signal_water_int = self.spectra_int(signal_water, self.k, dim = 1)
-        signal_B = spectra_B.squeeze()*(led_x_ldr)
-        signal_B_int = self.spectra_int(signal_B, self.k, dim = 1)
-        
-        if torch.all(spectra_B == 1):
-            print("Warning: spectra_B is all ones, using signal_empty for sensor_signal_2")
-            signal_diff = signal_air_int - signal_water_int  # Igual a sensor_signal_1 en este caso
+
+        # Selección del LDR
+        if self.Ldr == 'CdS':
+            ldr_detector = self.ldr_CdS_spline(lambdas)
+        elif self.Ldr == 'CdSSe':
+            ldr_detector = self.ldr_CdSSe_spline(lambdas)
         else:
-            signal_B = spectra_B.squeeze()*(led_x_ldr)
-            signal_B_int = self.spectra_int(signal_B, self.k, dim = 1)
-            signal_diff = (signal_air_int - signal_water_int) * (signal_air_int - signal_B_int) * (signal_B_int - signal_air_int) / (int_led **3)
-        #int_led = self.spectra_int(self.to_cuda_if_available(torch.from_numpy(self.green_led_interpolator(lambdas))), self.k, dim = 0)
-        #int_diff = self.spectra_int(signal_diff, self.k, dim = 1)
-        #sensor_signal= torch.abs(signal_diff)/int_led
-        sensor_signal= torch.abs(signal_diff)
-        return sensor_signal 
-   
+            raise ValueError("Ldr debe ser 'CdS' o 'CdSSe'")
+            
+        # Selección del LED
+        if self.Led == 'g':
+            led_response = self.green_led_interpolator(lambdas)
+        elif self.Led == 'r':
+            led_response = self.red_led_interpolator(lambdas)   
+        elif self.Led == 'b':
+            led_response = self.blue_led_interpolator(lambdas)
+        elif self.Led == 'rgb':
+            led_response = (self.red_led_interpolator(lambdas)+ self.green_led_interpolator(lambdas)+ self.blue_led_interpolator(lambdas))
+        else:
+            raise ValueError("Led debe ser 'g', 'r', 'b' o 'rgb'")
+        
+        
+        # La siguiente línea construye la respuesta espectral combinada del sistema (fuente (led)  + detector (ldr)) y la prepara como tensor en PyTorch. "R(λ)=LED(λ)⋅LDR(λ)"       
+        led_x_ldr = torch.from_numpy(led_response * ldr_detector).type(self.dtype)  
+
+        # Señales espectrales de los tres estados
+        signal_air = spectra_air.squeeze()*(led_x_ldr)
+        signal_water = spectra_water.squeeze()*(led_x_ldr)
+        signal_B = spectra_B.squeeze()*(led_x_ldr)                               
+        int_led = self.spectra_int(torch.from_numpy(led_response * ldr_detector).type(self.dtype), self.k, dim = 0) # Calcula la integral del espectro del LED
+
+
+        int_air = self.spectra_int(signal_air, self.k, dim=1)
+        int_water = self.spectra_int(signal_water, self.k, dim=1)
+        int_B = self.spectra_int(signal_B, self.k, dim=1)
+    
+        signal_diff = ((int_air - int_water) *(int_air - int_B) *(int_B - int_water))      # Diferencia entre los tres estados
+        sensor_signal = torch.abs(signal_diff) / (int_led ** 3)                           # Señal normalizada
+    
+        return sensor_signal
+
     def global_mse_function(self, reflection):                               #MSE GLOBAL (promedio de todos los MSE de cada batch)
         return torch.mean(torch.pow(reflection - self.target_spectra, 2)) 
         

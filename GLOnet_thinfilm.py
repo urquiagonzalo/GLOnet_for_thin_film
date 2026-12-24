@@ -247,30 +247,58 @@ class GLOnet():
                 # construct the loss 
                 #GU5/9: modificado para considerar refelexión (True en programa principal) o transmisión (False) 
                 difrel_Obj = 1
-                if self.spectra:
-                    if self.sensor_mode == 1:
-                        sensor_signal = self.sensor_signal_1(self.k, reflection_air, reflection_water) if self.sensor else None                                   # Se usa en modo sensor 
-                    elif self.sensor_mode == 2:
-                        sensor_signal = self.sensor_signal_2(self.k, reflection_air, reflection_water, reflection_B) if self.sensor else None            # 2 materiales
-                    
-                    g_loss = self.global_loss_function(sensor_signal) if self.sensor else self.global_loss_function(reflection)        # En modo sensor usa "sensor_signal" y en modo clásico "reflection"
-                    g_mse = self.global_mse_function(sensor_signal) if self.sensor else self.global_mse_function(reflection)           #GU: mse
-                    mse_per_sample = self.batch_mse_function(sensor_signal) if self.sensor else self.batch_mse_function(reflection)    #GU: mse batch 
-                    
-                    FM = torch.pow(sensor_signal - difrel_Obj, 2) if self.sensor else torch.pow(reflection - self.target_spectra, 2)         # VER AGREGADO DE DONDE VIENE
+                if self.spectra: ### REFLECTION ###  
+                    if self.sensor_mode == 1: # MODO 1: AIRE - AGUA
+                        sensor_signal = self.sensor_signal_1(self.k, reflection_air, reflection_water) if self.sensor else None
+                        g_loss = self.global_loss_function(sensor_signal) if self.sensor else self.global_loss_function(reflection)
+                        g_mse = self.global_mse_function(sensor_signal) if self.sensor else self.global_mse_function(reflection)
+                        mse_per_sample = self.batch_mse_function(sensor_signal) if self.sensor else self.batch_mse_function(reflection)
+                        FM = torch.pow(sensor_signal - difrel_Obj, 2) if self.sensor else torch.pow(reflection - self.target_spectra, 2)
+                   
+                    elif self.sensor_mode == 2: # MODO 2: AIRE - AGUA Y AIRE - GAS
+                        if self.sensor:
+                            sensor_signal_water = self.sensor_signal_1(self.k, reflection_air, reflection_water)
+                            sensor_signal_gas = self.sensor_signal_1(self.k, reflection_air, reflection_B)
                 
-                else:
-                    if self.sensor_mode == 1:
-                        sensor_signal = self.sensor_signal_1(self.k, transmission_air, transmission_water) if self.sensor else None                  # métrica para usar en sensor
-                    elif self.sensor_mode == 2:
-                        sensor_signal = self.sensor_signal_2(self.k, transmission_air, transmission_water, transmission_B) if self.sensor else None  # 2 materiales
+                            # g_loss = (loss_water + loss_B) / 2  
+                            g_loss = (self.global_loss_function(sensor_signal_water) + self.global_loss_function(sensor_signal_gas) ) / 2            
+                            g_mse = (self.global_mse_function(sensor_signal_water) + self.global_mse_function(sensor_signal_gas)) / 2
+                            mse_per_sample = (self.batch_mse_function(sensor_signal_water)+ self.batch_mse_function(sensor_signal_gas)) / 2
+                            # FM: promedio de las diferencias cuadráticas individuales
+                            FM = (torch.pow(sensor_signal_water - difrel_Obj, 2) + torch.pow(sensor_signal_gas - difrel_Obj, 2)) / 2
+                
+                        else:
+                            g_loss = self.global_loss_function(reflection)
+                            g_mse = self.global_mse_function(reflection)
+                            mse_per_sample = self.batch_mse_function(reflection)
+                            FM = torch.pow(reflection - self.target_spectra, 2)
+                            
+                else: ### TRANSMISSION ###  
+                    if self.sensor_mode == 1: # MODO 1: AIRE - AGUA
+                        sensor_signal = self.sensor_signal_1(self.k, transmission_air, transmission_water) if self.sensor else None
+                        g_loss = self.global_loss_function(sensor_signal) if self.sensor else self.global_loss_function(transmission)
+                        g_mse = self.global_mse_function(sensor_signal) if self.sensor else self.global_mse_function(transmission)
+                        mse_per_sample = self.batch_mse_function(sensor_signal) if self.sensor else self.batch_mse_function(transmission)
+                        FM = torch.pow(sensor_signal - difrel_Obj, 2) if self.sensor else torch.pow(transmission - self.target_spectra, 2)
                     
-                    g_loss = self.global_loss_function(sensor_signal) if self.sensor else self.global_loss_function(transmission)   
-                    g_mse = self.global_mse_function(sensor_signal) if self.sensor else self.global_mse_function(transmission)           #GU: mse
-                    mse_per_sample = self.batch_mse_function(sensor_signal) if self.sensor else self.batch_mse_function(transmission)    #GU: mse batch 
+                    elif self.sensor_mode == 2: # MODO 2: AIRE - AGUA Y AIRE - GAS
+                        if self.sensor:
+                            sensor_signal_water = self.sensor_signal_1(self.k, transmission_air, transmission_water)
+                            sensor_signal_gas = self.sensor_signal_1(self.k, transmission_air, transmission_B)
 
-                    FM = torch.pow(sensor_signal - difrel_Obj, 2) if self.sensor else torch.pow(transmission - self.target_spectra, 2)         # VER AGREGADO DE DONDE VIENE
-                              
+                            # g_loss = (loss_water + loss_B) / 2  
+                            g_loss = (self.global_loss_function(sensor_signal_water) + self.global_loss_function(sensor_signal_gas) ) / 2    
+                            g_mse = (self.global_mse_function(sensor_signal_water) + self.global_mse_function(sensor_signal_gas)) / 2
+                            mse_per_sample = (self.batch_mse_function(sensor_signal_water)+ self.batch_mse_function(sensor_signal_gas)) / 2
+                            # FM: promedio de las diferencias cuadráticas individuales
+                            FM = (torch.pow(sensor_signal_water - difrel_Obj, 2) + torch.pow(sensor_signal_gas - difrel_Obj, 2)) / 2
+                
+                        else:
+                            g_loss = self.global_loss_function(transmission)
+                            g_mse = self.global_mse_function(transmission)
+                            mse_per_sample = self.batch_mse_function(transmission)
+                            FM = torch.pow(transmission - self.target_spectra, 2)
+
                 # record history
                 #self.record_history(g_loss, thicknesses, refractive_indices,g_mse)                  #GU: solo mse
                 if self.sensor:
@@ -327,8 +355,6 @@ class GLOnet():
                         n_database_B = self.matdatabase_B.interp_wv(2 * math.pi/kvector, self.materials_B, True).unsqueeze(0).unsqueeze(0).type(self.dtype)    # False usa n y k
                         ref_idx_B = torch.sum(P.unsqueeze(-1) * n_database_B, dim=2)
 
-            
- 
             # Modificado para considerar refelexión (True en programa principal) o transmisión (False) 
             if self.spectra:
                 reflection_air   = TMM_solver(self,thicknesses, ref_idx_air, self.n_bot, self.n_top, kvector.type(self.dtype), inc_angles.type(self.dtype), pol)

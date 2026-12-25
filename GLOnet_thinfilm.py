@@ -258,14 +258,14 @@ class GLOnet():
                     elif self.sensor_mode == 2: # MODO 2: AIRE - AGUA Y AIRE - GAS
                         if self.sensor:
                             sensor_signal_water = self.sensor_signal_1(self.k, reflection_air, reflection_water)
-                            sensor_signal_gas = self.sensor_signal_1(self.k, reflection_air, reflection_B)
+                            sensor_signal_B = self.sensor_signal_1(self.k, reflection_air, reflection_B)
                 
                             # g_loss = (loss_water + loss_B) / 2  
-                            g_loss = (self.global_loss_function(sensor_signal_water) + self.global_loss_function(sensor_signal_gas) ) / 2            
-                            g_mse = (self.global_mse_function(sensor_signal_water) + self.global_mse_function(sensor_signal_gas)) / 2
-                            mse_per_sample = (self.batch_mse_function(sensor_signal_water)+ self.batch_mse_function(sensor_signal_gas)) / 2
+                            g_loss = (self.global_loss_function(sensor_signal_water) + self.global_loss_function(sensor_signal_B) ) / 2            
+                            g_mse = (self.global_mse_function(sensor_signal_water) + self.global_mse_function(sensor_signal_B)) / 2
+                            mse_per_sample = (self.batch_mse_function(sensor_signal_water)+ self.batch_mse_function(sensor_signal_B)) / 2
                             # FM: promedio de las diferencias cuadráticas individuales
-                            FM = (torch.pow(sensor_signal_water - difrel_Obj, 2) + torch.pow(sensor_signal_gas - difrel_Obj, 2)) / 2
+                            FM = (torch.pow(sensor_signal_water - difrel_Obj, 2) + torch.pow(sensor_signal_B - difrel_Obj, 2)) / 2
                 
                         else:
                             g_loss = self.global_loss_function(reflection)
@@ -284,14 +284,14 @@ class GLOnet():
                     elif self.sensor_mode == 2: # MODO 2: AIRE - AGUA Y AIRE - GAS
                         if self.sensor:
                             sensor_signal_water = self.sensor_signal_1(self.k, transmission_air, transmission_water)
-                            sensor_signal_gas = self.sensor_signal_1(self.k, transmission_air, transmission_B)
+                            sensor_signal_B = self.sensor_signal_1(self.k, transmission_air, transmission_B)
 
                             # g_loss = (loss_water + loss_B) / 2  
-                            g_loss = (self.global_loss_function(sensor_signal_water) + self.global_loss_function(sensor_signal_gas) ) / 2    
-                            g_mse = (self.global_mse_function(sensor_signal_water) + self.global_mse_function(sensor_signal_gas)) / 2
-                            mse_per_sample = (self.batch_mse_function(sensor_signal_water)+ self.batch_mse_function(sensor_signal_gas)) / 2
+                            g_loss = (self.global_loss_function(sensor_signal_water) + self.global_loss_function(sensor_signal_B) ) / 2    
+                            g_mse = (self.global_mse_function(sensor_signal_water) + self.global_mse_function(sensor_signal_B)) / 2
+                            mse_per_sample = (self.batch_mse_function(sensor_signal_water)+ self.batch_mse_function(sensor_signal_B)) / 2
                             # FM: promedio de las diferencias cuadráticas individuales
-                            FM = (torch.pow(sensor_signal_water - difrel_Obj, 2) + torch.pow(sensor_signal_gas - difrel_Obj, 2)) / 2
+                            FM = (torch.pow(sensor_signal_water - difrel_Obj, 2) + torch.pow(sensor_signal_B - difrel_Obj, 2)) / 2
                 
                         else:
                             g_loss = self.global_loss_function(transmission)
@@ -364,8 +364,9 @@ class GLOnet():
                     return (thicknesses, result_mat, sensor_signal, ref_idx_air, reflection_air, ref_idx_water, reflection_water)
                 elif self.sensor_mode == 2:
                     reflection_B = TMM_solver(self,thicknesses, ref_idx_B, self.n_bot, self.n_top, kvector.type(self.dtype), inc_angles.type(self.dtype), pol)
-                    sensor_signal = self.sensor_signal_2(kvector.type(self.dtype), reflection_air, reflection_water, reflection_B)      # 2 materiales distintos
-                    return (thicknesses, result_mat, sensor_signal, ref_idx_air, reflection_air, ref_idx_water, reflection_water, ref_idx_B, reflection_B)
+                    sensor_signal_water = self.sensor_signal_1(kvector.type(self.dtype), reflection_air, reflection_water)      # 2 materiales distintos
+                    sensor_signal_B = self.sensor_signal_1(kvector.type(self.dtype), reflection_air, reflection_B)              # 2 materiales distintos      
+                    return (thicknesses, result_mat, sensor_signal_water, sensor_signal_B, ref_idx_air, reflection_air, ref_idx_water, reflection_water, ref_idx_B, reflection_B)
             else:
                 transmission_air   = TMM_solver(self,thicknesses, ref_idx_air  , self.n_bot, self.n_top, kvector.type(self.dtype), inc_angles.type(self.dtype), pol)
                 transmission_water = TMM_solver(self,thicknesses, ref_idx_water, self.n_bot, self.n_top, kvector.type(self.dtype), inc_angles.type(self.dtype), pol)
@@ -374,8 +375,9 @@ class GLOnet():
                     return (thicknesses, result_mat, sensor_signal, ref_idx_air, transmission_air, ref_idx_water, transmission_water)
                 elif self.sensor_mode == 2:
                     transmission_B = TMM_solver(self,thicknesses, ref_idx_B, self.n_bot, self.n_top, kvector.type(self.dtype), inc_angles.type(self.dtype), pol)
-                    sensor_signal = self.sensor_signal_2(kvector.type(self.dtype), transmission_air, transmission_water, transmission_B) # 2 materiales distintos
-                    return (thicknesses, result_mat, sensor_signal, ref_idx_air, transmission_air, ref_idx_water, transmission_water, ref_idx_B, transmission_B)
+                    sensor_signal_water = self.sensor_signal_1(kvector.type(self.dtype), transmission_air, transmission_water)      # 2 materiales distintos
+                    sensor_signal_B = self.sensor_signal_1(kvector.type(self.dtype), transmission_air, transmission_B)              # 2 materiales distintos      
+                    return (thicknesses, result_mat, sensor_signal_water, sensor_signal_B, ref_idx_air, transmission_air, ref_idx_water, transmission_water, ref_idx_B, transmission_B)
         
         # ELSE PARA TRABAJAR CON LA VERSIÓN ORIGINAL
         else:
